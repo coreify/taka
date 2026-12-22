@@ -1,17 +1,18 @@
-import type { TakaCompactOptions, TakaNumericInput } from "../types";
+import type {
+  TakaCompactOptions,
+  TakaLocale,
+  TakaNumericInput
+} from "../types";
 import { formatBnLocalizedCompactAmount } from "./compact-bn-words";
 import { formatCoercedAmount } from "./format";
+import { toPlainDecimalString } from "./numeric-string";
 import {
-  applyNegativeStyle,
-  combineCurrencyAndValue,
   coerceFiniteAmount,
+  composeAmount,
   formatNumber,
   getCompactUnitLabel,
   getCompactUnits,
-  getCurrencyLabel,
   resolveCurrencyDisplay,
-  resolveCurrencyPosition,
-  resolveCurrencySpacing,
   resolveFractionDigits,
   resolveLocale
 } from "./shared";
@@ -22,82 +23,66 @@ export function formatTakaCompact(
 ): string {
   const amount = coerceFiniteAmount(value, options);
 
-  if (amount === 0 && options.zeroFormat) {
-    return options.zeroFormat;
-  }
-
   if (Math.abs(amount) < 1_000) {
     return formatCoercedAmount(amount, options);
   }
 
   const locale = resolveLocale(options.locale);
-  const compactLabelStyle = options.compactLabelStyle ?? "short";
 
-  if (locale === "bn-BD" && compactLabelStyle === "localized") {
-    const absoluteValue = Math.abs(amount);
-    const display = resolveCurrencyDisplay(options);
-    const position = resolveCurrencyPosition(display, options.currencyPosition);
-    const spaced = resolveCurrencySpacing(display, options.space);
-    const currencyLabel = getCurrencyLabel(display, locale);
-    const formattedNumber = formatBnLocalizedCompactAmount(absoluteValue);
-    const formattedValue = combineCurrencyAndValue(
-      currencyLabel,
-      formattedNumber,
-      position,
-      spaced
-    );
-
-    return applyNegativeStyle(formattedValue, amount, options.negativeStyle);
-  }
-
-  const display = resolveCurrencyDisplay(options);
-  const position = resolveCurrencyPosition(display, options.currencyPosition);
-  const spaced = resolveCurrencySpacing(display, options.space);
-  const compactStyle = options.compactStyle ?? "south-asian";
-  const absoluteValue = Math.abs(amount);
-  const unit = getCompactUnits(compactStyle).find(
-    (candidate) => absoluteValue >= candidate.threshold
-  );
-
-  if (!unit) {
-    return formatCoercedAmount(amount, options);
-  }
-
-  const scaledValue = absoluteValue / unit.threshold;
-  const fractionDigits = resolveFractionDigits(
-    scaledValue,
-    options.decimals,
-    options.trailingZeros,
-    2
-  );
-  const scaledDisplayValue = truncateCompactValue(
-    scaledValue,
-    fractionDigits.maximumFractionDigits
-  );
-  const currencyLabel = getCurrencyLabel(display, locale);
-  const compactLabel = getCompactUnitLabel(unit, locale, compactLabelStyle);
-  const compactSeparator = compactLabelStyle === "localized" ? " " : "";
-  const formattedNumber = `${formatNumber(
-    scaledDisplayValue,
+  return composeAmount(
+    amount,
+    formatCompactNumber(Math.abs(amount), locale, options),
+    resolveCurrencyDisplay(options),
     locale,
-    fractionDigits,
-    false
-  )}${compactSeparator}${compactLabel}`;
-  const formattedValue = combineCurrencyAndValue(
-    currencyLabel,
-    formattedNumber,
-    position,
-    spaced
+    options
   );
-
-  return applyNegativeStyle(formattedValue, amount, options.negativeStyle);
 }
 
-function truncateCompactValue(value: number, fractionDigits: number): number {
-  if (fractionDigits <= 0) {
-    return Math.trunc(value);
+function formatCompactNumber(
+  absoluteValue: number,
+  locale: TakaLocale,
+  options: TakaCompactOptions
+): string {
+  const labelStyle = options.compactLabelStyle ?? "short";
+
+  if (locale === "bn-BD" && labelStyle === "localized") {
+    return formatBnLocalizedCompactAmount(absoluteValue);
   }
 
-  const factor = 10 ** fractionDigits;
-  return Math.trunc(value * factor) / factor;
+  const units = getCompactUnits(options.compactStyle ?? "south-asian");
+  const unit = units.find(({ threshold }) => absoluteValue >= threshold);
+
+  if (!unit) {
+    throw new RangeError("Expected an amount of at least 1,000.");
+  }
+
+  const fractionDigits = resolveFractionDigits(
+    absoluteValue / unit.threshold,
+    options.decimals,
+    options.trailingZeros
+  );
+  const scaledValue = scaleDownAndTruncate(
+    absoluteValue,
+    String(unit.threshold).length - 1,
+    fractionDigits.maximumFractionDigits
+  );
+  const separator = labelStyle === "localized" ? " " : "";
+  const label = getCompactUnitLabel(unit, locale, labelStyle);
+
+  return `${formatNumber(scaledValue, locale, fractionDigits, false)}${separator}${label}`;
+}
+
+function scaleDownAndTruncate(
+  value: number,
+  powerOfTen: number,
+  fractionDigits: number
+): number {
+  const [integerPart = "0", fractionPart = ""] =
+    toPlainDecimalString(value).split(".");
+  const splitIndex = integerPart.length - powerOfTen;
+  const scaledFraction = `${integerPart.slice(splitIndex)}${fractionPart}`;
+
+  return Number(
+    `${integerPart.slice(0, splitIndex)}.${scaledFraction.slice(0, fractionDigits)}`
+  );
 }

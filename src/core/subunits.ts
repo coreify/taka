@@ -1,11 +1,23 @@
+import { toPlainDecimalString } from "./numeric-string";
+
 /** Bangladeshi poisha per one taka (ISO 4217 minor units for BDT). */
 export const TAKA_POISHA_PER_TAKA = 100;
 const MAX_SAFE_POISHA = BigInt(Number.MAX_SAFE_INTEGER);
+const MAX_EXACT_POISHA = 1e15;
 const POISHA_SCALE = 2;
 
 export function toPoisha(majorUnits: number): number {
   if (!Number.isFinite(majorUnits)) {
     throw new TypeError("Expected a finite number.");
+  }
+
+  const nearestPoisha = Math.round(majorUnits * TAKA_POISHA_PER_TAKA);
+
+  if (
+    Math.abs(nearestPoisha) < MAX_EXACT_POISHA &&
+    nearestPoisha / TAKA_POISHA_PER_TAKA === majorUnits
+  ) {
+    return nearestPoisha + 0;
   }
 
   const poisha = roundMajorUnitsToPoisha(majorUnits);
@@ -35,9 +47,7 @@ export function fromPoisha(minorUnits: number): number {
 
 function roundMajorUnitsToPoisha(majorUnits: number): bigint {
   const negative = majorUnits < 0 || Object.is(majorUnits, -0);
-  const decimalString = expandFiniteNumberString(
-    Math.abs(majorUnits).toString()
-  );
+  const decimalString = toPlainDecimalString(Math.abs(majorUnits));
   const [integerPart = "0", fractionPart = ""] = decimalString.split(".");
   const leadingFractionDigits = fractionPart
     .padEnd(POISHA_SCALE, "0")
@@ -73,26 +83,4 @@ function shouldRoundMagnitudeUp(
   }
 
   return !negative;
-}
-
-function expandFiniteNumberString(value: string): string {
-  if (!/[eE]/.test(value)) {
-    return value;
-  }
-
-  const [coefficient = "0", exponentText = "0"] = value.split(/[eE]/, 2);
-  const exponent = Number(exponentText);
-  const [integerPart = "0", fractionPart = ""] = coefficient.split(".");
-  const digits = `${integerPart}${fractionPart}`;
-  const decimalIndex = integerPart.length + exponent;
-
-  if (decimalIndex <= 0) {
-    return `0.${"0".repeat(-decimalIndex)}${digits}`;
-  }
-
-  if (decimalIndex >= digits.length) {
-    return digits.padEnd(decimalIndex, "0");
-  }
-
-  return `${digits.slice(0, decimalIndex)}.${digits.slice(decimalIndex)}`;
 }

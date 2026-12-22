@@ -1,316 +1,126 @@
-# `@coreify/taka`
+<div align="center">
 
-A modern toolkit for formatting and rendering Bangladeshi Taka (BDT) in JavaScript, TypeScript, and React.
+<img src="https://taka.js.org/android-chrome-192x192.png" alt="" width="96" height="96">
 
-Built for Bangladesh-first products that need predictable BDT formatting, localized digits, compact amounts, poisha helpers, and small React components without a heavyweight i18n stack.
+# Taka
 
-## Why this package
+Format, shorten and read Bangladeshi Taka (BDT) in JavaScript, TypeScript and React. Lakh and crore, Bangla digits and poisha included.
 
-- Correct **৳** symbol, **BDT** code, and **Taka** / **টাকা** display modes
-- **en-BD** and **bn-BD** via `Intl.NumberFormat`
-- **Compact** notation: South Asian **K / L / Cr**, international **K / M / B**, and Bengali **localized** phrasing (কোটি / লাখ / হাজার)
-- **Parse** user-facing currency strings (symbol, code, name; glued tokens; optional scientific notation with a currency token)
-- **Poisha** conversion (100 poisha = 1 taka)
-- **`bigint`** and boxed **`Number`** where noted
-- **SSR-friendly** React helpers on a separate entry (`@coreify/taka/react`)
+[Documentation](https://taka.js.org) · [Playground](https://taka.js.org/#playground) · [npm](https://www.npmjs.com/package/@coreify/taka) · [Report a bug](https://github.com/coreify/taka/issues)
 
-## Installation
+</div>
 
 ```bash
 npm install @coreify/taka
 ```
 
-Requires **Node.js 18+** (uses `Intl.NumberFormat`).
+## Write it the way Bangladesh reads it
 
-For React:
-
-```bash
-npm install @coreify/taka react
-```
-
-## Quick start
+One amount, in English, in Bangla, short, or in words.
 
 ```ts
-import { formatTaka, formatTakaCompact, parseTaka } from "@coreify/taka";
+import { formatTaka, formatTakaCompact } from "@coreify/taka";
 
-formatTaka(1250);
-// => "৳1,250"
+formatTaka(1250000);
+// => "৳1,250,000"
 
-formatTaka(1250, { decimals: 2, trailingZeros: true });
-// => "৳1,250.00"
+formatTaka(1250000, { locale: "bn-BD" });
+// => "৳১২,৫০,০০০"
 
-formatTakaCompact(125000);
-// => "৳1.25L"
+formatTakaCompact(1250000);
+// => "৳12.5L"
 
-parseTaka("৳1,250.50");
-// => 1250.5
-
-parseTaka("not money");
-// => null
-```
-
-## Formatting
-
-`formatTaka` accepts a finite **`number`**, numeric **`string`**, **`bigint`** in the safe integer range, or boxed **`Number`**.
-
-```ts
-import { formatTaka } from "@coreify/taka";
-
-formatTaka(2499);
-// => "৳2,499"
-
-formatTaka(2499, { currency: "code" });
-// => "BDT 2,499"
-
-formatTaka(2499, { style: "name" });
-// => "2,499 Taka"
-
-formatTaka(2499, { currencyPosition: "after", space: true });
-// => "2,499 ৳"
-
-formatTaka(-2499, { negativeStyle: "accounting" });
-// => "(৳2,499)"
-
-formatTaka(0, { zeroFormat: "Free" });
-// => "Free"
-
-formatTaka(1234567, { useGrouping: false });
-// => "৳1234567"
-```
-
-- **`useGrouping`** defaults to **`true`**.
-- **`zeroFormat`**: when the coerced amount is exactly **0** (including **-0**), that string is returned instead of a normal format.
-- **String inputs**: US / Indian / European-style separators are normalized (see tests). **Hex** strings (including fullwidth lookalikes such as `０x10`) throw **`TypeError`**. Out-of-safe-range values throw **`RangeError`**.
-- **`allowScientificNotation`**: when `true`, strings like `"1e3"` are accepted for formatting (no currency token required).
-- **`allowLooseCommaGrouping`**: when `true`, ambiguous comma patterns may be collapsed if the result is a safe plain number (use with care).
-
-### Bengali locale
-
-```ts
-import {
-  formatTaka,
-  getTakaName,
-  toBanglaDigits,
-  toEnglishDigits
-} from "@coreify/taka";
-
-formatTaka(2499, { locale: "en-BD" });
-// => "৳2,499"
-
-formatTaka(2499, { locale: "bn-BD" });
-// => "৳২,৪৯৯"
-
-formatTaka(2499, { locale: "bn-BD", style: "name" });
-// => "২,৪৯৯ টাকা"
-
-getTakaName("bn");
-// => "টাকা"
-
-getTakaName("bn-BD");
-// => "টাকা"
-
-getTakaName("bn-IN"); // any "bn-*" subtag → Bengali name
-// => "টাকা"
-
-toBanglaDigits("1250.50");
-// => "১২৫০.৫০"
-
-toEnglishDigits("১,২৫০.৫০");
-// => "1,250.50"
-```
-
-## Compact formatting
-
-Short suffixes (**`K` / `L` / `Cr`** or **`K` / `M` / `B`**) use scaled decimals. For **`locale: "bn-BD"`** with **`compactLabelStyle: "localized"`**, the amount is instead written with **কোটি / লাখ / হাজার** so values match how people read them (e.g. **1,250,000** → **১২ লাখ ৫০ হাজার**, not **১.২৫ লাখ** which would read like 1.25 lakh = 125,000, and not **১.২৫ মিলিয়ন** alone).
-
-```ts
-import { formatTakaCompact } from "@coreify/taka";
-
-formatTakaCompact(1200);
-// => "৳1.2K"
-
-formatTakaCompact(125000);
-// => "৳1.25L"
-
-formatTakaCompact(10000000);
-// => "৳1Cr"
-
-formatTakaCompact(1500000, { compactStyle: "international" });
-// => "৳1.5M"
-
-formatTakaCompact(125000, { locale: "bn-BD" });
-// => "৳১.২৫L" (short suffix; Bengali digits)
-
-formatTakaCompact(125000, {
-  locale: "bn-BD",
-  compactLabelStyle: "localized"
-});
-// => "৳১ লাখ ২৫ হাজার"
-
-formatTakaCompact(1250000, {
-  locale: "bn-BD",
-  compactLabelStyle: "localized"
-});
+formatTakaCompact(1250000, { locale: "bn-BD", compactLabelStyle: "localized" });
 // => "৳১২ লাখ ৫০ হাজার"
-
-formatTakaCompact(1500000, {
-  compactStyle: "international",
-  compactLabelStyle: "localized"
-});
-// => "৳1.5 million" (default English locale)
-
-formatTakaCompact(1000000000, {
-  compactStyle: "international",
-  compactLabelStyle: "localized",
-  locale: "bn-BD"
-});
-// => "৳১০০ কোটি" (1 billion → 100 crore; not "১ বিলিয়ন")
 ```
 
-In JavaScript, `1000000000` and `1_000_000_000` are the same value; underscores are optional and only help readability.
+<img src="https://taka.js.org/images/hero-light.png" alt="The Taka website shows 1250000 on a cash memo as ৳১২,৫০,০০০, ৳1,250,000, ৳12.5L and ৳১২ লাখ ৫০ হাজার" width="800">
 
-Values with **`Math.abs(amount) < 1000`** use full **`formatTaka`** output. For **`bn-BD`** + **`localized`**, **`compactStyle`** (South Asian vs international) does not apply: the Bengali word ladder is always **কোটি → লাখ → হাজার**.
+## Read what people type
 
-## Poisha (subunits)
-
-ISO 4217 minor units for BDT: **100 poisha = 1 taka**.
+`parseTaka` turns an amount in English or Bangla into a number. If it cannot be sure, you get `null` instead of a wrong amount.
 
 ```ts
-import {
-  formatTaka,
-  fromPoisha,
-  TAKA_POISHA_PER_TAKA,
-  toPoisha
-} from "@coreify/taka";
-
-TAKA_POISHA_PER_TAKA;
-// => 100
-
-toPoisha(12.5);
-// => 1250 (integer poisha)
-
-fromPoisha(1250);
-// => 12.5
-
-formatTaka(fromPoisha(toPoisha(12.5)));
-// => "৳12.5" (default fraction rules for non-integers)
-
-// Unsafe integer poisha throws RangeError
-```
-
-## Parsing
-
-```ts
-import { isTakaString, normalizeTakaInput, parseTaka } from "@coreify/taka";
-
-parseTaka("৳1,250");
-// => 1250
+import { parseTaka } from "@coreify/taka";
 
 parseTaka("BDT 1,250.50");
 // => 1250.5
 
-parseTaka("BDT100");
-// => 100 (glued code)
-
 parseTaka("১,২৫০ টাকা");
 // => 1250
-
-normalizeTakaInput("৳ ১,২৫০.৫০");
-// => "1250.50"
-
-isTakaString("৳1,250");
-// => true
 
 parseTaka("(৳1,250)");
 // => -1250
 
-parseTaka("(1,250)", { allowParentheses: false });
+parseTaka("BDT 100 BDT 200");
 // => null
 ```
 
-**Rules:**
+## Drop it into React
 
-- Returns **`null`** for unparseable input; throws **`TypeError`** if the string contains a **hex literal** (same rule as `formatTaka` for string coercion).
-- **`allowScientificNotation`**: when `true`, scientific forms are allowed **only if a Taka token is present** (e.g. `"৳1e3"`, `"BDT1e3"`). Bare `"1e3"` is still rejected.
-- **`allowLooseCommaGrouping`**: same idea as formatting; opt-in for ambiguous comma groupings.
-- More than one **৳** (U+09F3) in the input is rejected (`null`).
-- Safe range: amounts beyond **`Number.MAX_SAFE_INTEGER`** round-tripping rules return **`null`** (no silent rounding).
-
-**`normalizeTakaInput`**: strips currency markers and normalizes grouping for further processing; does not throw on hex (use `parseTaka` / `formatTaka` for strict hex rejection).
-
-## Advanced: `formatCoercedAmount`
-
-If you already coerced a value with the same options object shape (e.g. after `parseTaka`), format the **`number`** without parsing again:
-
-```ts
-import { formatCoercedAmount, formatTaka } from "@coreify/taka";
-
-const amount = 1250;
-formatCoercedAmount(amount, { locale: "bn-BD", style: "name" });
-// same result as formatTaka(amount, { ... }) for that amount
-```
-
-`formatTaka` is implemented as coerce-then-`formatCoercedAmount`.
-
-## React
-
-Helpers live under **`@coreify/taka/react`** so the core bundle stays React-free. The published **`dist/react.js`** / **`dist/react.cjs`** files are built so a top-level **`"use client"`** directive remains present after minification (Next.js App Router / RSC client boundaries).
+Three small components. Each renders one span with a label for screen readers.
 
 ```tsx
 import { TakaAmount, TakaSymbol, TakaText } from "@coreify/taka/react";
 
-function PriceCard() {
-  return (
-    <div>
-      <p>
-        <TakaSymbol srLabel="Taka" />
-      </p>
-      <p>
-        <TakaAmount value={1250} />
-      </p>
-      <p>
-        <TakaText value={1250} locale="bn-BD" />
-      </p>
-    </div>
-  );
-}
+<TakaAmount value={1250} locale="bn-BD" />
+<TakaText value={1250} />
+<TakaSymbol />
 ```
 
-- **`TakaSymbol`**, **`TakaAmount`**, **`TakaText`**: **`forwardRef`** to the root **`span`**. DOM props match **`React.ComponentPropsWithoutRef<"span">`**, except **`children`** is omitted (content comes from formatting or the symbol).
-- **`TakaSymbol`**: renders **৳**. Default **`aria-label`**: `"Bangladeshi Taka"`; override with **`srLabel`** or **`aria-label`**.
-- **`TakaAmount`**: default display aligns with **`formatTaka`** (symbol style). Accepts **`variant`** / **`currency`** / **`style`** plus **`decimals`**, **`trailingZeros`**, **`useGrouping`**, **`currencyPosition`**, **`space`**, **`negativeStyle`**, **`zeroFormat`**, **`allowScientificNotation`**, **`allowLooseCommaGrouping`**, **`locale`**. Formatting options are **not** forwarded as DOM attributes.
-- **`TakaText`**: same props as **`TakaAmount`**, defaulting to **name** style (e.g. `"1,250 Taka"` / Bengali equivalent with **`locale`**). Use **`variant="symbol"`** for symbol output.
-- **`srLabel`** wins over a spread **`aria-label`**. If neither is set, **`TakaAmount`** / **`TakaText`** derive an accessible name from a **name**-style format of the same numeric options.
+They show ৳১,২৫০, 1,250 Taka and ৳. The components need React 18 or newer and work in the Next.js App Router. Without them, you do not need React.
 
-## API reference
+## And the rest
 
-### Core
+| Function | Details |
+| --- | --- |
+| **`toPoisha`, `fromPoisha`** | Convert to whole poisha and back, so sums stay exact |
+| **`isTakaString`** | Tells you whether a text is a Taka amount |
+| **`normalizeTakaInput`** | Gives the digits of an amount without currency or commas |
+| **`toBanglaDigits`, `toEnglishDigits`** | Change the digits in any text |
+| **`getTakaSymbol`, `getTakaCode`, `getTakaName`** | Give ৳, BDT, and Taka or টাকা |
+| **`TAKA_SYMBOL`, `TAKA_CODE`, `TAKA_NAME_EN`, `TAKA_NAME_BN`** | The same labels as constants |
+| **`TAKA_POISHA_PER_TAKA`** | 100 |
+| **`formatCoercedAmount`** | `formatTaka` for a value that is already a number |
 
-| Export                                                      | Description                                                                                                                        |
-| ----------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
-| **`formatTaka(value, options?)`**                           | Format BDT per **`TakaFormatOptions`**.                                                                                            |
-| **`formatCoercedAmount(amount, options?)`**                 | Format an already-coerced **`number`**.                                                                                            |
-| **`formatTakaCompact(value, options?)`**                    | Compact form; **`TakaCompactOptions`**.                                                                                            |
-| **`parseTaka(input, options?)`**                            | **`number \| null`**; **`ParseTakaOptions`**.                                                                                      |
-| **`normalizeTakaInput(input, options?)`**                   | Stripped/normalized numeric string.                                                                                                |
-| **`isTakaString(input, options?)`**                         | **`boolean`**; **`false`** for hex or multiple **৳**.                                                                              |
-| **`toBanglaDigits`** / **`toEnglishDigits`**                | Digit scripts.                                                                                                                     |
-| **`toPoisha`** / **`fromPoisha`**                           | Poisha conversion; throws if non-finite or unsafe integer poisha.                                                                  |
-| **`TAKA_POISHA_PER_TAKA`**                                  | `100`                                                                                                                              |
-| **`getTakaSymbol`** / **`getTakaCode`** / **`getTakaName`** | Constants helpers; name resolves **`bn`**, **`bn-BD`**, **`bn-*`**, **`en`**, **`en-BD`**, **`en-*`**; otherwise English **Taka**. |
+Works in Node.js 18 or newer and in modern browsers, as ES modules or CommonJS, with types. It has no runtime dependencies and sends nothing anywhere.
 
-### Constants
+## Settings
 
-**`TAKA_SYMBOL`** (`৳`), **`TAKA_CODE`** (`BDT`), **`TAKA_NAME_EN`**, **`TAKA_NAME_BN`**.
+Options for `formatTaka`, and props for `TakaAmount` and `TakaText`:
 
-### Types
+| Option | Default | Purpose |
+| --- | --- | --- |
+| `locale` | `"en-BD"` | `"bn-BD"` uses Bangla digits and groups by lakh and crore |
+| `currency`, `style` | `"symbol"` | Show `"symbol"`, `"code"` or `"name"`. `style` wins. In React, use `variant` |
+| `decimals` | up to 2 | Exact number of decimal places, 0 to 20 |
+| `trailingZeros` | `true` | With `decimals`, set `false` to drop ending zeros |
+| `useGrouping` | `true` | Add commas |
+| `currencyPosition` | `"before"` | `"before"` or `"after"`. Names go after |
+| `space` | off for ৳ | Space between label and amount |
+| `negativeStyle` | `"sign"` | `"accounting"` uses parentheses |
+| `zeroFormat` | not set | Text to show when the amount is exactly 0 |
+| `allowScientificNotation` | `false` | Accept strings such as `"1e3"` |
+| `allowLooseCommaGrouping` | `false` | Accept unusual commas such as `"1,23,45"` |
 
-**`TakaLocale`**, **`TakaLanguage`**, **`TakaCurrencyDisplay`**, **`TakaCurrencyPosition`**, **`TakaCompactStyle`**, **`TakaCompactLabelStyle`**, **`TakaNegativeStyle`**, **`TakaNumericInput`**, **`TakaFormatOptions`**, **`TakaCompactOptions`**, **`ParseTakaOptions`**.
+`formatTakaCompact` takes the same options without `useGrouping`, and two more:
 
-## TypeScript
+| Option | Default | Purpose |
+| --- | --- | --- |
+| `compactStyle` | `"south-asian"` | K, L and Cr. `"international"` uses K, M and B |
+| `compactLabelStyle` | `"short"` | `"localized"` uses full words |
 
-Strict TypeScript, declaration files for **`@coreify/taka`** and **`@coreify/taka/react`**. Core types do not import React, so non-React apps need not add **`react`** for the main entry.
+`parseTaka` and `isTakaString` take `allowScientificNotation`, `allowLooseCommaGrouping`, and `allowParentheses`, which is on and reads `(৳1,250)` as negative. Scientific notation also needs a currency marker, such as `৳1e3`.
 
-## License
+## Good to know
 
-MIT
+- **A single dot is a decimal point.** `"1.250"` is 1.25. Repeated dots are groups, so `"1.234.567"` is 1234567.
+- **Unclear numbers are refused.** `"0,125"`, `"10 20"` and `"1,23,45.50"` give `null` from `parseTaka` and a `TypeError` from `formatTaka`.
+- **Hex always throws.** `parseTaka("0x10")` throws a `TypeError`, so use a try block for text from users.
+- **Amounts that are too large are refused.** Anything that cannot keep its exact value gives `null` from `parseTaka` and a `RangeError` from `formatTaka`.
+- **Short amounts are cut, not rounded.** 999,999 shows as ৳9.99L.
+- **Half a poisha rounds up.** `toPoisha(1.005)` is 101, and `toPoisha(-1.005)` is -100.
+
+## Links
+
+[Documentation](https://taka.js.org) · [Report a bug](https://github.com/coreify/taka/issues) · [Contribute](https://github.com/coreify/taka/blob/main/CONTRIBUTING.md) · [MIT license](https://github.com/coreify/taka/blob/main/LICENSE)

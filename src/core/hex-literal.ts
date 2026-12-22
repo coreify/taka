@@ -4,7 +4,7 @@ import { toEnglishDigits } from "./locale";
  * Normalizes Bangla digits, whitespace, and common fullwidth characters so that
  * hex literals are detected consistently with {@link containsHexLiteral}.
  */
-export function normalizeForHexLiteralScan(input: string): string {
+function normalizeForHexLiteralScan(input: string): string {
   let s = toEnglishDigits(input)
     .replace(/\u00a0/g, " ")
     .replace(/[−–—]/g, "-")
@@ -19,5 +19,11 @@ export function normalizeForHexLiteralScan(input: string): string {
 
 /** True if the string contains an ASCII-style hex numeric literal (e.g. `0x10`, `０x10`). */
 export function containsHexLiteral(input: string): boolean {
-  return /0[xX][0-9a-fA-F]+/u.test(normalizeForHexLiteralScan(input));
+  if (!/[xX\uFF58\uFF38]/.test(input)) {
+    return false;
+  }
+
+  return /(?:^|[^0-9.])0[xX][0-9a-fA-F]/u.test(
+    normalizeForHexLiteralScan(input)
+  );
 }

@@ -5,14 +5,14 @@ import {
   TAKA_SYMBOL
 } from "./constants";
 import { containsHexLiteral } from "./hex-literal";
+import { toBanglaDigits } from "./locale";
 import {
-  isExactZeroPlainNumericString,
-  isExactZeroScientificNumericString,
-  isSafeNumberString,
-  isSafeScientificNumberString,
+  isSafeCoercedFiniteNumber,
+  isSimpleAmount,
   isStrictPlainNumericString,
   isStrictScientificNumericString,
-  normalizePlainNumericString
+  normalizePlainNumericString,
+  toSafeNumber
 } from "./numeric-string";
 import type {
   CompactUnit,
@@ -68,6 +68,19 @@ const INTERNATIONAL_UNITS: CompactUnit[] = [
   }
 ];
 
+const MAX_CACHED_FORMATTERS = 64;
+const formatterCache = new Map<string, Intl.NumberFormat>();
+
+export function assertSafeAmount(amount: number): void {
+  if (!Number.isFinite(amount)) {
+    throw new TypeError("Expected a finite number or numeric string.");
+  }
+
+  if (!isSafeCoercedFiniteNumber(amount)) {
+    throw new RangeError("Amount is outside the safe numeric range.");
+  }
+}
+
 export function coerceFiniteAmount(
   value: TakaNumericInput,
   options: Pick<
@@ -94,6 +107,10 @@ export function coerceFiniteAmount(
         : value;
 
   if (typeof normalizedValue === "string") {
+    if (isSimpleAmount(normalizedValue)) {
+      return Number(normalizedValue);
+    }
+
     if (!normalizedValue) {
       throw new TypeError("Expected a finite number or numeric string.");
     }
@@ -106,51 +123,27 @@ export function coerceFiniteAmount(
       allowLooseCommaGrouping: options.allowLooseCommaGrouping === true
     });
 
-    if (
-      options.allowScientificNotation &&
-      isStrictScientificNumericString(normalized)
-    ) {
-      if (!isSafeScientificNumberString(normalized)) {
-        throw new RangeError("Amount is outside the safe numeric range.");
-      }
+    const isAccepted =
+      isStrictPlainNumericString(normalized) ||
+      (options.allowScientificNotation === true &&
+        isStrictScientificNumericString(normalized));
 
-      const parsed = Number(normalized);
-
-      if (
-        !Number.isFinite(parsed) ||
-        (parsed === 0 && !isExactZeroScientificNumericString(normalized))
-      ) {
-        throw new RangeError("Amount is outside the safe numeric range.");
-      }
-
-      return parsed;
-    }
-
-    if (!isStrictPlainNumericString(normalized)) {
+    if (!isAccepted) {
       throw new TypeError(
         "Expected a finite number or plain numeric string (e.g. 1250, 1,250, or 1.234,56). Hex strings are not accepted. Enable allowScientificNotation for values like 1e6."
       );
     }
 
-    if (!isSafeNumberString(normalized)) {
-      throw new RangeError("Amount is outside the safe numeric range.");
-    }
+    const parsed = toSafeNumber(normalized);
 
-    const parsed = Number(normalized);
-
-    if (
-      !Number.isFinite(parsed) ||
-      (parsed === 0 && !isExactZeroPlainNumericString(normalized))
-    ) {
+    if (parsed === null) {
       throw new RangeError("Amount is outside the safe numeric range.");
     }
 
     return parsed;
   }
 
-  if (!Number.isFinite(normalizedValue)) {
-    throw new TypeError("Expected a finite number or numeric string.");
-  }
+  assertSafeAmount(normalizedValue);
 
   return normalizedValue;
 }
@@ -165,7 +158,7 @@ export function resolveCurrencyDisplay(
   return options?.style ?? options?.currency ?? "symbol";
 }
 
-export function resolveCurrencyPosition(
+function resolveCurrencyPosition(
   display: TakaCurrencyDisplay,
   position?: TakaCurrencyPosition
 ): TakaCurrencyPosition {
@@ -176,7 +169,7 @@ export function resolveCurrencyPosition(
   return display === "name" ? "after" : "before";
 }
 
-export function resolveCurrencySpacing(
+function resolveCurrencySpacing(
   display: TakaCurrencyDisplay,
   space?: boolean
 ): boolean {
@@ -214,14 +207,89 @@ export function formatNumber(
   fractionDigits: FractionDigits,
   useGrouping: boolean
 ): string {
-  return new Intl.NumberFormat(locale, {
-    minimumFractionDigits: fractionDigits.minimumFractionDigits,
-    maximumFractionDigits: fractionDigits.maximumFractionDigits,
-    useGrouping
-  }).format(value);
+  return (
+    formatExactNumber(value, locale, fractionDigits, useGrouping) ??
+    getNumberFormatter(locale, fractionDigits, useGrouping).format(value)
+  );
 }
 
-export function getCurrencyLabel(
+function formatExactNumber(
+  value: number,
+  locale: TakaLocale,
+  { minimumFractionDigits, maximumFractionDigits }: FractionDigits,
+  useGrouping: boolean
+): string | undefined {
+  const isBangla = locale === "bn-BD";
+
+  if (!isBangla && locale !== "en-BD") {
+    return undefined;
+  }
+
+  const text = String(value);
+  const dotIndex = text.indexOf(".");
+  const integerEnd = dotIndex === -1 ? text.length : dotIndex;
+
+  if (
+    text.length - integerEnd - 1 > maximumFractionDigits ||
+    text.includes("e")
+  ) {
+    return undefined;
+  }
+
+  const integerPart = text.slice(0, integerEnd);
+  const fractionPart = text.slice(integerEnd + 1);
+  const integerText = useGrouping
+    ? groupDigits(integerPart, isBangla ? 2 : 3)
+    : integerPart;
+  const fractionText = fractionPart.padEnd(minimumFractionDigits, "0");
+  const formatted = fractionText
+    ? `${integerText}.${fractionText}`
+    : integerText;
+
+  return isBangla ? toBanglaDigits(formatted) : formatted;
+}
+
+function groupDigits(digits: string, higherGroupSize: number): string {
+  let end = digits.length - 3;
+  let grouped = digits.slice(Math.max(end, 0));
+
+  while (end > 0) {
+    const start = Math.max(end - higherGroupSize, 0);
+    grouped = `${digits.slice(start, end)},${grouped}`;
+    end = start;
+  }
+
+  return grouped;
+}
+
+function getNumberFormatter(
+  locale: TakaLocale,
+  { minimumFractionDigits, maximumFractionDigits }: FractionDigits,
+  useGrouping: boolean
+): Intl.NumberFormat {
+  const key = `${locale}|${minimumFractionDigits}|${maximumFractionDigits}|${useGrouping}`;
+  const cached = formatterCache.get(key);
+
+  if (cached) {
+    return cached;
+  }
+
+  const formatter = new Intl.NumberFormat(locale, {
+    minimumFractionDigits,
+    maximumFractionDigits,
+    useGrouping
+  });
+
+  if (formatterCache.size >= MAX_CACHED_FORMATTERS) {
+    formatterCache.clear();
+  }
+
+  formatterCache.set(key, formatter);
+
+  return formatter;
+}
+
+function getCurrencyLabel(
   display: TakaCurrencyDisplay,
   locale: TakaLocale
 ): string {
@@ -236,7 +304,7 @@ export function getCurrencyLabel(
   return TAKA_SYMBOL;
 }
 
-export function combineCurrencyAndValue(
+function combineCurrencyAndValue(
   currencyLabel: string,
   valueText: string,
   position: TakaCurrencyPosition,
@@ -248,16 +316,30 @@ export function combineCurrencyAndValue(
     : `${currencyLabel}${separator}${valueText}`;
 }
 
-export function applyNegativeStyle(
-  valueText: string,
-  value: number,
-  negativeStyle: TakaFormatOptions["negativeStyle"]
+export function composeAmount(
+  amount: number,
+  formattedNumber: string,
+  display: TakaCurrencyDisplay,
+  locale: TakaLocale,
+  options: Pick<
+    TakaFormatOptions,
+    "currencyPosition" | "space" | "negativeStyle"
+  >
 ): string {
-  if (Object.is(value, -0) || value >= 0) {
+  const valueText = combineCurrencyAndValue(
+    getCurrencyLabel(display, locale),
+    formattedNumber,
+    resolveCurrencyPosition(display, options.currencyPosition),
+    resolveCurrencySpacing(display, options.space)
+  );
+
+  if (amount >= 0 || !/[1-9১-৯]/.test(formattedNumber)) {
     return valueText;
   }
 
-  return negativeStyle === "accounting" ? `(${valueText})` : `-${valueText}`;
+  return options.negativeStyle === "accounting"
+    ? `(${valueText})`
+    : `-${valueText}`;
 }
 
 export function getCompactUnits(style: TakaCompactStyle): CompactUnit[] {

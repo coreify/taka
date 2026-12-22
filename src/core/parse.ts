@@ -4,164 +4,83 @@ import {
   TAKA_NAME_EN,
   TAKA_SYMBOL
 } from "./constants";
-import { toEnglishDigits } from "./locale";
 import { containsHexLiteral } from "./hex-literal";
 import {
-  isExactZeroPlainNumericString,
-  isExactZeroScientificNumericString,
-  isSafeNumberString,
-  isSafeScientificNumberString,
   isStrictPlainNumericString,
   isStrictScientificNumericString,
-  normalizeNumericSeparators
+  normalizeAmountText,
+  toSafeNumber
 } from "./numeric-string";
-import { countTakaSymbols } from "./taka-symbol-scan";
+import type { NormalizedAmountText } from "./numeric-string";
 import type { ParseTakaOptions } from "../types";
 
-const CURRENCY_PATTERN = new RegExp(
-  `(${escapeForRegExp(TAKA_SYMBOL)}|\\b${TAKA_CODE}\\b|\\b${TAKA_NAME_EN}\\b|(?<![\\p{L}\\p{M}])${escapeForRegExp(TAKA_NAME_BN)}(?![\\p{L}\\p{M}]))`,
-  "giu"
-);
+const CURRENCY_TOKENS = [
+  TAKA_SYMBOL,
+  TAKA_CODE,
+  TAKA_NAME_EN,
+  TAKA_NAME_BN
+] as const;
 
 export function normalizeTakaInput(
   input: string,
   options: ParseTakaOptions = {}
 ): string {
-  let normalized = toEnglishDigits(input)
-    .replace(/\u00a0/g, " ")
-    .replace(/[−–—]/g, "-")
-    .trim();
-
-  if ((options.allowParentheses ?? true) && /^\(.*\)$/.test(normalized)) {
-    normalized = `-${normalized.slice(1, -1)}`;
-  }
-
-  normalized = normalized.replace(CURRENCY_PATTERN, "");
-  normalized = stripGluedCurrencyCodeAndName(normalized);
-  normalized = normalized.replace(/\s+/g, "");
-  normalized = normalized.replace(/^\+/, "");
-  normalized = normalizeNumericSeparators(normalized, {
-    allowLooseCommaGrouping: options.allowLooseCommaGrouping === true
-  });
-
-  return normalized.trim();
+  return normalizeTakaText(input, options).text;
 }
 
 export function parseTaka(
   input: string,
   options: ParseTakaOptions = {}
 ): number | null {
+  if (typeof input !== "string") {
+    return null;
+  }
+
   if (containsHexLiteral(input)) {
     throw new TypeError("Hex numeric strings are not accepted.");
   }
 
-  if (countTakaSymbols(input) > 1) {
-    return null;
-  }
-
-  const normalized = normalizeTakaInput(input, options);
-
-  if (!normalized) {
-    return null;
-  }
-
-  if (
-    options.allowScientificNotation &&
-    isStrictScientificNumericString(normalized)
-  ) {
-    if (!hasTakaToken(input)) {
-      return null;
-    }
-
-    if (!isSafeScientificNumberString(normalized)) {
-      return null;
-    }
-
-    const parsed = Number(normalized);
-    return Number.isFinite(parsed) &&
-      !(parsed === 0 && !isExactZeroScientificNumericString(normalized))
-      ? parsed
-      : null;
-  }
-
-  if (!isStrictPlainNumericString(normalized)) {
-    return null;
-  }
-
-  if (!isSafeNumberString(normalized)) {
-    return null;
-  }
-
-  const parsed = Number(normalized);
-  return Number.isFinite(parsed) &&
-    !(parsed === 0 && !isExactZeroPlainNumericString(normalized))
-    ? parsed
-    : null;
+  return parseTakaText(input, options, false);
 }
 
 export function isTakaString(
   input: string,
   options: ParseTakaOptions = {}
 ): boolean {
-  if (containsHexLiteral(input)) {
-    return false;
-  }
-
-  if (countTakaSymbols(input) > 1) {
-    return false;
-  }
-
-  return hasTakaToken(input) && parseTaka(input, options) !== null;
-}
-
-function stripGluedCurrencyCodeAndName(normalized: string): string {
-  let value = normalized;
-
-  value = value.replace(/^-BDT(?=\d)/gi, "-");
-  value = value.replace(/^BDT(?=\d)/gi, "");
-  value = value.replace(/(?<=\d)BDT$/gi, "");
-
-  value = value.replace(/^-Taka(?=\d)/gi, "-");
-  value = value.replace(/^Taka(?=\d)/gi, "");
-  value = value.replace(/(?<=\d)Taka$/gi, "");
-
-  const bn = escapeForRegExp(TAKA_NAME_BN);
-  value = value.replace(new RegExp(`^-${bn}(?=\\d)`, "u"), "-");
-  value = value.replace(new RegExp(`^${bn}(?=\\d)`, "u"), "");
-  value = value.replace(new RegExp(`(?<=\\d)${bn}$`, "u"), "");
-
-  return value;
-}
-
-function hasBanglaTakaNameToken(input: string): boolean {
-  const bn = escapeForRegExp(TAKA_NAME_BN);
-  return new RegExp(`(?<![\\p{L}\\p{M}])${bn}(?![\\p{L}\\p{M}])`, "u").test(
-    input
+  return (
+    typeof input === "string" &&
+    !containsHexLiteral(input) &&
+    parseTakaText(input, options, true) !== null
   );
 }
 
-function hasBdtOrEnglishNameToken(input: string): boolean {
-  const bdt = /\bBDT\b|BDT(?=\d)|(?<=\d)BDT$/i;
-  if (bdt.test(input)) {
-    return true;
+function parseTakaText(
+  input: string,
+  options: ParseTakaOptions,
+  requiresCurrencyToken: boolean
+): number | null {
+  if (input.indexOf(TAKA_SYMBOL) !== input.lastIndexOf(TAKA_SYMBOL)) {
+    return null;
   }
 
-  const taka = /\bTaka\b|Taka(?=\d)|(?<=\d)Taka$/i;
-  return taka.test(input);
+  const { text, hasCurrencyToken } = normalizeTakaText(input, options);
+
+  if (requiresCurrencyToken && !hasCurrencyToken) {
+    return null;
+  }
+
+  const isAccepted =
+    isStrictPlainNumericString(text) ||
+    (options.allowScientificNotation === true &&
+      hasCurrencyToken &&
+      isStrictScientificNumericString(text));
+
+  return isAccepted ? toSafeNumber(text) : null;
 }
 
-function hasTakaToken(input: string): boolean {
-  if (input.includes(TAKA_SYMBOL)) {
-    return true;
-  }
-
-  if (hasBanglaTakaNameToken(input)) {
-    return true;
-  }
-
-  return hasBdtOrEnglishNameToken(input);
-}
-
-function escapeForRegExp(value: string): string {
-  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+function normalizeTakaText(
+  input: string,
+  options: ParseTakaOptions
+): NormalizedAmountText {
+  return normalizeAmountText(input, CURRENCY_TOKENS, options);
 }
