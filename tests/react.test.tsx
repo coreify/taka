@@ -72,4 +72,22 @@ describe("React helpers", () => {
       renderToStaticMarkup(<TakaAmount value="not-a-number" locale="en-BD" />)
     ).toThrow(TypeError);
   });
+
+  it("gives labelled spans a role that supports an accessible name", () => {
+    expect(renderToStaticMarkup(<TakaSymbol />)).toContain('role="img"');
+    expect(renderToStaticMarkup(<TakaAmount value={5} />)).toContain(
+      'role="img"'
+    );
+    expect(
+      renderToStaticMarkup(<TakaAmount value={5} role="cell" />)
+    ).toContain('role="cell"');
+  });
+
+  it("announces accounting negatives with a minus sign", () => {
+    const markup = renderToStaticMarkup(
+      <TakaAmount value={-1250} negativeStyle="accounting" />
+    );
+    expect(markup).toContain(`>(${TAKA_SYMBOL}1,250)<`);
+    expect(markup).toContain('aria-label="-1,250 Taka"');
+  });
 });
